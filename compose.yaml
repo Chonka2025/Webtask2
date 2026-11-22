@@ -65,6 +65,11 @@ services:
       POSTGRES_DB: ${POSTGRES_DB}
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      # Пользователь для postgres-exporter (создаётся initdb/02-monitoring.sh).
+      # Нужен здесь, а не в compose.monitoring.yaml: initdb выполняется при самом
+      # первом старте, а он может случиться и без мониторинга
+      POSTGRES_EXPORTER_USER: ${POSTGRES_EXPORTER_USER:-postgres_exporter}
+      POSTGRES_EXPORTER_PASSWORD: ${POSTGRES_EXPORTER_PASSWORD:-exporter_dev_password}
     volumes:
       # В postgres 18 точка монтирования данных — /var/lib/postgresql (без /data),
       # PGDATA по умолчанию указывает на подпапку внутри неё

@@ -8,7 +8,18 @@ export
 endif
 
 .DEFAULT_GOAL := help
-.PHONY: help init build up down ps logs clean composer migrate sh psql
+.PHONY: help init build up down ps logs clean composer migrate sh psql \
+	mon-up mon-down mon-ps mon-check mon-reload pg-monitoring
+
+# Базовый стек — только compose.yaml. Мониторинг подключается вторым файлом через -f:
+# compose склеивает их в одну модель, сервисы мониторинга попадают в ту же сеть
+COMPOSE     = docker compose
+COMPOSE_MON = docker compose -f compose.yaml -f compose.monitoring.yaml
+
+# Адреса UI — для подсказок в `make help` и демо-целях
+MAILPIT_URL    = http://127.0.0.1:$(or $(MAILPIT_PORT),8025)
+GRAFANA_URL    = http://127.0.0.1:$(or $(GRAFANA_PORT),3000)
+PROMETHEUS_URL = http://127.0.0.1:$(or $(PROMETHEUS_PORT),9090)
 
 help:
 	@echo "make init      — создать .env из .env.example (с UID/GID текущего пользователя)"
@@ -22,6 +33,14 @@ help:
 	@echo "make migrate   — применить миграции схемы БД"
 	@echo "make sh        — shell в php-контейнере"
 	@echo "make psql      — консоль psql к postgres"
+	@echo ""
+	@echo "Мониторинг (Prometheus + Grafana + Alertmanager + Mailpit):"
+	@echo "make mon-up    — поднять базу + мониторинг"
+	@echo "make mon-down  — остановить мониторинг, база продолжит работать"
+	@echo "make mon-ps    — статус контейнеров базы и мониторинга"
+	@echo "make mon-check — проверить конфиги Prometheus, Alertmanager и blackbox"
+	@echo "make mon-reload — перечитать конфиги Prometheus и Alertmanager без рестарта"
+	@echo "make pg-monitoring — подготовить PostgreSQL к мониторингу на уже поднятом томе"
 
 # Создаёт .env из примера и подставляет реальные UID/GID текущего пользователя,
 # чтобы файлы, которые php-fpm пишет в bind mount (например app/vendor), на Linux-хосте
@@ -71,3 +90,38 @@ sh:
 
 psql:
 	docker compose exec postgres psql -U $(POSTGRES_USER) -d $(POSTGRES_DB)
+
+mon-up:
+	$(COMPOSE_MON) up -d
+
+# Останавливает весь стек (базу и мониторинг) и поднимает обратно только базу:
+# приложение продолжает работать, а Prometheus/Grafana/экспортеры — уже нет.
+mon-down:
+	$(COMPOSE_MON) down --remove-orphans
+	$(COMPOSE) up -d
+
+mon-ps:
+	$(COMPOSE_MON) ps
+
+# promtool проверяет конфиг и правила в том виде, в каком их увидит Prometheus
+# (из volume'ов), а не в рабочей копии — так ловятся ошибки монтирования
+mon-check:
+	$(COMPOSE_MON) run --rm --no-deps --entrypoint promtool prometheus check config /etc/prometheus/prometheus.yml
+	$(COMPOSE_MON) run --rm --no-deps --entrypoint promtool prometheus check rules /etc/prometheus/rules/alerts.yml
+	$(COMPOSE_MON) run --rm --no-deps blackbox-exporter --config.file=/etc/blackbox_exporter/blackbox.yml --config.check
+	$(COMPOSE_MON) run --rm --no-deps --entrypoint amtool alertmanager check-config /etc/alertmanager/alertmanager.yml
+
+mon-reload:
+	curl -fsS -X POST http://127.0.0.1:$(or $(PROMETHEUS_PORT),9090)/-/reload && echo "Prometheus: конфиг и правила перезагружены"
+	curl -fsS -X POST http://127.0.0.1:$(or $(ALERTMANAGER_PORT),9093)/-/reload && echo "Alertmanager: конфиг перезагружен"
+
+# initdb-скрипты выполняются только на самом первом старте pgdata. Чтобы не делать
+# `make clean` (потеря данных), на уже поднятом окружении запускаем тот же скрипт вручную:
+#  1) restart — shared_preload_libraries читается только при старте сервера;
+#  2) --wait — ждём healthy, иначе psql не к чему подключаться;
+#  3) сам скрипт идемпотентный, как и при initdb
+pg-monitoring:
+	$(COMPOSE) restart postgres
+	$(COMPOSE) up -d --wait postgres
+	$(COMPOSE) exec -T postgres sh /docker-entrypoint-initdb.d/02-monitoring.sh
+	@echo "Готово: пользователь экспортера и pg_stat_statements на месте"
