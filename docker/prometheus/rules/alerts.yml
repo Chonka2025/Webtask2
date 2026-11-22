@@ -52,6 +52,45 @@ groups:
 
   - name: application
     rules:
+      # Доля 5xx, а не количество: 10 ошибок в минуту при 20 запросах и при
+      # 20 000 — это разные ситуации. Второе условие (and ...) — минимальный трафик:
+      # иначе ночью одна ошибка из двух запросов дала бы «50% ошибок» и ложную тревогу.
+      # Фоновые пробы blackbox дают ~0.07 RPS, поэтому порог 0.2 RPS их отсекает.
+      # Окно 1m при for: 2m — всплеск ошибок короче минуты алерт не поднимет
+      - alert: HighErrorRate
+        expr: |
+          (
+            sum(rate(http_requests_total{status=~"5.."}[1m]))
+            /
+            sum(rate(http_requests_total[1m]))
+          ) > 0.05
+          and
+          sum(rate(http_requests_total[1m])) > 0.2
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Доля ошибок 5xx — {{ $value | humanizePercentage }}"
+          description: "Больше 5% запросов к приложению завершаются ошибкой 5xx уже 2 минуты (сейчас {{ $value | humanizePercentage }}). Разбивку по route смотрите на дашборде «Обзор сервиса»."
+          runbook_url: "https://github.com/Chonka2025/Webtask2/blob/main/docs/runbooks/HighErrorRate.md"
+
+      # p95 по route: общий перцентиль размывается быстрыми health-check'ами,
+      # а в разрезе route сразу видно, какой эндпоинт тормозит.
+      # Окно 2m — перцентилю нужно достаточно наблюдений, иначе он скачет;
+      # for: 3m — длиннее окна (см. ловушку в шапке файла)
+      - alert: HighLatencyP95
+        expr: |
+          histogram_quantile(0.95,
+            sum by (le, route) (rate(http_request_duration_seconds_bucket[2m]))
+          ) > 1
+        for: 3m
+        labels:
+          severity: warning
+        annotations:
+          summary: "p95 latency {{ $labels.route }} — {{ $value | humanizeDuration }}"
+          description: "95-й перцентиль времени ответа {{ $labels.route }} выше 1 секунды уже 3 минуты (сейчас {{ $value | humanizeDuration }}). Время ожидания в очереди php-fpm сюда не входит — реальная задержка для пользователя может быть больше."
+          runbook_url: "https://github.com/Chonka2025/Webtask2/blob/main/docs/runbooks/HighLatencyP95.md"
+
       # Насыщение (saturation) — опережающий сигнал: пул уже на пределе,
       # ещё чуть-чуть нагрузки — и вырастут latency и ошибки. Значение
       # pm.max_children экспортер не отдаёт, поэтому смотрим на последствия:
@@ -98,3 +137,38 @@ groups:
           summary: "PostgreSQL: занято {{ $value | humanizePercentage }} соединений"
           description: "Использовано больше 80% max_connections уже 2 минуты (сейчас {{ $value | humanizePercentage }}). Новые подключения скоро начнут отклоняться."
           runbook_url: "https://github.com/Chonka2025/Webtask2/blob/main/docs/runbooks/PostgresTooManyConnections.md"
+
+  - name: application-errors
+    rules:
+      # Ошибки, которые код поймал и «проглотил»: HTTP-статус остался 2xx/3xx,
+      # поэтому HighErrorRate (5xx) и black-box (health.php) их не видят.
+      # Так теряются доски, когда INSERT не проходит, а пользователю показывают
+      # редирект «как будто всё сохранилось». operation=~"board_.*" — это
+      # board_create, board_update, board_delete и board_unknown (любая другая
+      # операция над доской); ошибки валидации в метрику не попадают вовсе.
+      - alert: BoardWriteErrors
+        expr: increase(app_errors_total{operation=~"board_.*"}[5m]) > 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Доски не сохраняются ({{ $labels.operation }}, {{ $labels.error_type }})"
+          description: "За последние 5 минут {{ $value | humanize }} операций с досками завершились ошибкой, которую приложение поймало. HTTP-статус при этом не 5xx, поэтому обычные алерты молчат. Смотрите панель «Ошибки приложения» и лог app/storage/logs/app.log."
+          runbook_url: "https://github.com/Chonka2025/Webtask2/blob/main/docs/runbooks/BoardWriteErrors.md"
+
+      # Бизнес-сигнал: пользователи жмут «Создать доску», но досок не прибавляется.
+      # Ловит и те сбои, которые не бросают исключение (INSERT «прошёл», но ничего
+      # не записал). unless, а не == 0: если счётчика created ещё нет, RHS пуст,
+      # и алерт всё равно сработает — «данных нет» здесь означает «досок не создаётся».
+      - alert: BoardsNotCreated
+        expr: |
+          sum(rate(app_board_create_attempts_total[10m])) > 0
+          unless
+          sum(increase(app_boards_created_total[10m])) > 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Попытки создать доску есть, а доски не создаются"
+          description: "За 10 минут были попытки создать доску после валидации, но ни одна доска не сохранилась. Технически сервис отвечает, а данные теряются молча."
+          runbook_url: "https://github.com/Chonka2025/Webtask2/blob/main/docs/runbooks/BoardsNotCreated.md"
