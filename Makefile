@@ -9,7 +9,7 @@ endif
 
 .DEFAULT_GOAL := help
 .PHONY: help init build up down ps logs clean composer migrate sh psql \
-	mon-up mon-down mon-ps mon-check mon-reload pg-monitoring
+	mon-up mon-down mon-ps mon-check mon-reload pg-monitoring demo-write-fail
 
 # Базовый стек — только compose.yaml. Мониторинг подключается вторым файлом через -f:
 # compose склеивает их в одну модель, сервисы мониторинга попадают в ту же сеть
@@ -41,6 +41,9 @@ help:
 	@echo "make mon-check — проверить конфиги Prometheus, Alertmanager и blackbox"
 	@echo "make mon-reload — перечитать конфиги Prometheus и Alertmanager без рестарта"
 	@echo "make pg-monitoring — подготовить PostgreSQL к мониторингу на уже поднятом томе"
+	@echo ""
+	@echo "Демо (уже после make mon-up):"
+	@echo "make demo-write-fail — ошибка записи доски, которую приложение проглотило: app_errors_total, BoardWriteErrors"
 
 # Создаёт .env из примера и подставляет реальные UID/GID текущего пользователя,
 # чтобы файлы, которые php-fpm пишет в bind mount (например app/vendor), на Linux-хосте
@@ -125,3 +128,11 @@ pg-monitoring:
 	$(COMPOSE) up -d --wait postgres
 	$(COMPOSE) exec -T postgres sh /docker-entrypoint-initdb.d/02-monitoring.sh
 	@echo "Готово: пользователь экспортера и pg_stat_statements на месте"
+
+# Демонстрация пробела: запись не сохраняется, но HTTP-статус остаётся 200,
+# поэтому HighErrorRate и black-box молчат. Виден только app_errors_total.
+demo-write-fail:
+	@echo "Имитируем ошибку записи доски, которую приложение проглотит (HTTP 200, не 5xx)."
+	@echo "Смотреть: $(PROMETHEUS_URL) — app_errors_total; $(GRAFANA_URL) — «Ошибки приложения»;"
+	@echo "через ~1 мин письмо BoardWriteErrors в $(MAILPIT_URL)."
+	@for i in 1 2 3; do curl -s "http://127.0.0.1:$(or $(NGINX_PORT),8080)/demo/write-fail.php"; echo; done

@@ -8,6 +8,7 @@ use App\Bootstrap;
 use App\Logger;
 use App\Models\Board;
 use App\Models\User;
+use App\Metrics;
 
 session_start();
 
@@ -47,11 +48,15 @@ if ($method === 'POST') {
 
         switch ($action) {
             case 'create':
+                // Валидация уже прошла: фиксируем попытку до записи, а успех — после.
+                // Если INSERT упадёт, attempts будет больше created — это и увидит алерт
+                Metrics::boardCreateAttempt();
                 Board::create([
                     'title'         => $title,
                     'owner_user_id' => $ownerId,
                     'is_public'     => $isPublic,
                 ]);
+                Metrics::boardCreated();
                 $flash('ok', 'Доска создана');
                 break;
 
@@ -89,6 +94,16 @@ if ($method === 'POST') {
             'request_body' => $rawBody,
         ]);
     } catch (\Throwable $e) {
+        // Ошибки валидации — это не сбой сервиса: их не считаем в app_errors_total,
+        // иначе алерт срабатывал бы на пустое название. PDOException (и Eloquent
+        // QueryException, который его наследует) и прочие неожиданные ошибки — считаем.
+        if ($e instanceof \PDOException || !$e instanceof \RuntimeException) {
+            $operation = in_array($action, ['create', 'update', 'delete'], true)
+                ? 'board_' . $action
+                : 'board_unknown';
+            Metrics::error($operation, $e);
+        }
+
         $log->error('board_crud_failed', [
             'request_id' => $requestId,
             'action'     => $action,

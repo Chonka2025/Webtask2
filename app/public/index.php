@@ -11,6 +11,7 @@ use App\Models\BoardColumn;
 use App\Models\Card;
 use App\Models\Demo;
 use App\Models\User;
+use App\Metrics;
 
 // Инициализация Eloquent (Capsule) и логгера
 Bootstrap::db();
@@ -40,8 +41,14 @@ $logRequest = static function (array $context) use ($log, $requestId, $method, $
 if ($method === 'POST' && isset($_POST['note'])) {
     try {
         Demo::create(['note' => (string) $_POST['note']]);
+        // Считаем только успешно сохранённые заметки — после create(), а не до
+        Metrics::noteCreated();
         $log->info('note_created', ['request_id' => $requestId, 'note' => (string) $_POST['note']]);
     } catch (\Throwable $e) {
+        // Пользователь всё равно получит редирект «как будто сохранилось», поэтому
+        // ошибку нельзя просто проглотить: считаем её в app_errors_total и пишем в лог.
+        // Иначе потерянная заметка не видна ни в 5xx, ни в health.php.
+        Metrics::error('note_create', $e);
         $log->error('note_create_failed', ['request_id' => $requestId, 'error' => $e->getMessage()]);
     }
 
@@ -93,6 +100,8 @@ try {
     }
 } catch (\Throwable $e) {
     $dbError = $e->getMessage();
+    // Страница отдаст 200 с текстом ошибки — без метрики такой сбой не виден.
+    Metrics::error('index_read', $e);
     $log->error('db_read_failed', ['request_id' => $requestId, 'error' => $dbError]);
 }
 

@@ -45,6 +45,13 @@ scrape_configs:
     static_configs:
       - targets: ["postgres-exporter:9187"]
 
+  # Метрики самого приложения (white-box): RED по маршрутам и бизнес-метрики.
+  # Ходим через внутренний server nginx :8081 — снаружи /metrics.php закрыт
+  - job_name: app
+    metrics_path: /metrics.php
+    static_configs:
+      - targets: ["nginx:8081"]
+
   # Alertmanager тоже надо мониторить: если он упал, алерты вычисляются,
   # но не доходят до людей — самая тихая и опасная поломка
   - job_name: alertmanager
