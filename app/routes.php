@@ -3,22 +3,37 @@
 declare(strict_types=1);
 
 /**
- * Таблица маршрутов приложения (этап 1).
- *
- * Пока только fallback на старые скрипты — boards ещё не переведён на
- * контроллер, его адреса обслуживаются по-старому. В следующем этапе сюда
- * добавятся маршруты /boards и алиас /boards.php.
+ * Таблица маршрутов приложения (этап 2).
  *
  * Возвращает настроенный Router — его подключает public/index.php.
+ * Обработчик задаётся парой [класс контроллера, метод]: роутер сам создаст
+ * контроллер и передаст ему Request.
  */
 
+use App\Http\Controllers\BoardController;
 use App\Http\Controllers\LegacyController;
 use App\Http\Router;
 
 $router = new Router();
 
-// Всё пока обслуживают старые скрипты через fallback-прокси.
-// По мере перевода на роутер этот список пустеет.
+// --- Эталонный модуль: доски ---
+// REST-подобные адреса: путь отвечает за ресурс, метод — за действие.
+// Параметр {id} ограничен одним сегментом, поэтому /boards/1/delete
+// не совпадёт с /boards/{id}
+$router->get('/boards', [BoardController::class, 'index']);
+$router->get('/boards/{id}/edit', [BoardController::class, 'edit']);
+$router->post('/boards', [BoardController::class, 'store']);
+$router->post('/boards/{id}', [BoardController::class, 'update']);
+$router->post('/boards/{id}/delete', [BoardController::class, 'destroy']);
+
+// Старый адрес оставлен рабочим: на него ссылаются README, закладки и
+// закешированные формы (там действие передаётся полем action=...)
+$router->get('/boards.php', [BoardController::class, 'legacy']);
+$router->post('/boards.php', [BoardController::class, 'legacy']);
+
+// --- Всё остальное пока обслуживают старые скрипты ---
+// Так проект переводится на единую точку входа постепенно: роутер уже работает,
+// но непереведённые страницы не ломаются. По мере перевода fallback пустеет.
 $router->fallback([LegacyController::class, 'handle']);
 
 return $router;
