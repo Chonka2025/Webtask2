@@ -27,11 +27,21 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # а Prometheus, придя за /metrics.php, попадёт в случайный воркер. Значит, счётчики
 # надо копить вне процесса: APCu (память мастер-процесса fpm) — самый простой вариант
 # для одного контейнера; при нескольких репликах php берут Redis.
-# Версию фиксируем, чтобы сборка была воспроизводимой. Компилятор и phpize уже есть
-# в Debian-варианте официального образа (PHPIZE_DEPS)
-RUN pecl install apcu-5.1.28 \
+# Версию фиксируем, чтобы сборка была воспроизводимой. Ставим не через pecl:
+# pecl-клиент из образа периодически не видит пакет в канале ("No releases
+# available for package pecl.php.net/apcu"), хотя сам архив по HTTPS отдаётся.
+# Поэтому качаем tar.gz по прямой ссылке и собираем phpize'ом — компилятор и
+# phpize уже есть в Debian-варианте официального образа (PHPIZE_DEPS).
+RUN php -r "copy('https://pecl.php.net/get/apcu-5.1.28.tgz', '/tmp/apcu.tgz');" \
+    && mkdir -p /tmp/apcu \
+    && tar -xzf /tmp/apcu.tgz -C /tmp/apcu --strip-components=1 \
+    && cd /tmp/apcu \
+    && phpize \
+    && ./configure --enable-apcu \
+    && make -j"$(nproc)" \
+    && make install \
     && docker-php-ext-enable apcu \
-    && rm -rf /tmp/pear
+    && rm -rf /tmp/apcu /tmp/apcu.tgz
 
 # Composer берём готовым бинарником из официального образа —
 # без curl | sh и без лишнего слоя с исходниками composer
