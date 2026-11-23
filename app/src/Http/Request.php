@@ -1,0 +1,115 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Http;
+
+/**
+ * Входящий HTTP-запрос в виде объекта.
+ *
+ * Фронт-контроллер собирает его один раз из суперглобальных массивов и передаёт
+ * дальше по цепочке: Router → Controller. Контроллеры не трогают $_GET/$_POST
+ * напрямую — так проще тестировать и видно, откуда берутся данные.
+ */
+final class Request
+{
+    /** Сырое тело запроса читается лениво: php://input можно прочитать не всегда. */
+    private ?string $rawBody = null;
+
+    /**
+     * @param array<string, mixed> $query
+     * @param array<string, mixed> $post
+     * @param array<string, mixed> $server
+     */
+    private function __construct(
+        private readonly string $method,
+        private readonly string $path,
+        private readonly string $uri,
+        private readonly array $query,
+        private readonly array $post,
+        private readonly array $server,
+    ) {
+    }
+
+    public static function fromGlobals(): self
+    {
+        $method = strtoupper((string) ($_SERVER['REQUEST_METHOD'] ?? 'GET'));
+
+        // REQUEST_URI содержит query string и иногда фрагмент — для маршрутизации
+        // нужен только путь. trim() схлопывает /boards/ и //boards в /boards:
+        // иначе пришлось бы заводить по маршруту на каждое написание слэша
+        $path = (string) parse_url((string) ($_SERVER['REQUEST_URI'] ?? '/'), PHP_URL_PATH);
+        $path = '/' . trim($path, '/');
+
+        return new self(
+            $method,
+            $path,
+            (string) ($_SERVER['REQUEST_URI'] ?? '/'),
+            $_GET,
+            $_POST,
+            $_SERVER,
+        );
+    }
+
+    public function method(): string
+    {
+        return $this->method;
+    }
+
+    public function path(): string
+    {
+        return $this->path;
+    }
+
+    /** Полный URI с query string — для логов, а не для маршрутизации. */
+    public function uri(): string
+    {
+        return $this->uri;
+    }
+
+    public function isPost(): bool
+    {
+        return $this->method === 'POST';
+    }
+
+    /** Параметр query string. */
+    public function query(string $key, mixed $default = null): mixed
+    {
+        return $this->query[$key] ?? $default;
+    }
+
+    /**
+     * Параметр запроса: сначала POST, потом query string.
+     * Для форм это привычное поведение, а для GET — просто чтение query.
+     */
+    public function input(string $key, mixed $default = null): mixed
+    {
+        return $this->post[$key] ?? $this->query[$key] ?? $default;
+    }
+
+    public function has(string $key): bool
+    {
+        return array_key_exists($key, $this->post) || array_key_exists($key, $this->query);
+    }
+
+    public function server(string $key, mixed $default = null): mixed
+    {
+        return $this->server[$key] ?? $default;
+    }
+
+    public function ip(): string
+    {
+        return (string) ($this->server['REMOTE_ADDR'] ?? '');
+    }
+
+    public function userAgent(): string
+    {
+        return (string) ($this->server['HTTP_USER_AGENT'] ?? '');
+    }
+
+    /** Сырое тело запроса (для логов и будущего JSON-API). */
+    public function rawBody(): string
+    {
+        return $this->rawBody ??= (string) file_get_contents('php://input');
+    }
+}

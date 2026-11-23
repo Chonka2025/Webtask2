@@ -47,11 +47,16 @@ register_shutdown_function(static function () use ($appRequestStart): void {
     // временной ряд в Prometheus, со своей памятью и диском. Метка с неограниченным
     // числом значений (полный URL, query string, id записи, user id, текст ошибки)
     // за день превращает 10 рядов в миллион и кладёт Prometheus.
-    // Поэтому route — это путь PHP-скрипта, а не REQUEST_URI: /index.php, /boards.php.
-    // Запросы вида /boards/123?page=2 через try_files приходят в /index.php — и их
-    // число значений ограничено числом файлов в public/, а не фантазией клиентов
-    $script = (string) ($_SERVER['SCRIPT_NAME'] ?? '');
-    $route = preg_match('#^/[A-Za-z0-9_\-/]+\.php$#', $script) === 1 ? $script : 'other';
+    // Поэтому route — это шаблон маршрута, а не REQUEST_URI: /boards, /boards/{id},
+    // /boards.php. После перехода на единую точку входа SCRIPT_NAME у всех запросов
+    // стал /index.php, поэтому шаблон выставляет сам роутер (Router::dispatch) или
+    // legacy-прокси (LegacyController) — в $_SERVER['APP_ROUTE'].
+    // Фолбэк на SCRIPT_NAME нужен для health.php/metrics.php: они идут мимо роутера
+    $route = (string) ($_SERVER['APP_ROUTE'] ?? '');
+    if ($route === '') {
+        $script = (string) ($_SERVER['SCRIPT_NAME'] ?? '');
+        $route = preg_match('#^/[A-Za-z0-9_\-/]+\.php$#', $script) === 1 ? $script : 'other';
+    }
 
     // Метод тоже приходит от клиента: `curl -X FOOBAR1`, `-X FOOBAR2`... — и вот новые ряды.
     // Всё нестандартное складываем в OTHER
