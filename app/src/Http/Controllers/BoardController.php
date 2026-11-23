@@ -11,6 +11,7 @@ use App\Logger;
 use App\Metrics;
 use App\Models\Board;
 use App\Models\User;
+use App\Session\Session;
 
 /**
  * Эталонный модуль на роутере: CRUD досок.
@@ -78,15 +79,14 @@ final class BoardController extends Controller
 
     private function show(?Board $editing): Response
     {
-        session_start();
+        Session::start();
 
         $boards = Board::with('owner')->orderBy('board_id')->get();
         $users  = User::orderBy('name')->get();
 
-        // Флеш-сообщение живёт в сессии ровно до следующего показа страницы:
-        // забрали и сразу удалили
-        $message = $_SESSION['flash'] ?? null;
-        unset($_SESSION['flash']);
+        // Флеш-сообщение живёт в сессии (теперь — в PostgreSQL) ровно до
+        // следующего показа страницы: забрали и сразу удалили
+        $message = Session::pullFlash();
 
         $response = $this->view('boards/index', [
             'title'   => 'Управление досками (CRUD)',
@@ -103,7 +103,7 @@ final class BoardController extends Controller
 
     private function handleAction(string $action, int $boardId = 0): Response
     {
-        session_start();
+        Session::start();
 
         try {
             $title    = trim((string) $this->request->input('title', ''));
@@ -198,7 +198,7 @@ final class BoardController extends Controller
     /** @param array{type: string, msg: string} $message */
     private function flash(string $type, string $msg): void
     {
-        $_SESSION['flash'] = ['type' => $type, 'msg' => $msg];
+        Session::flash($type, $msg);
     }
 
     /**

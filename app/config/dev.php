@@ -24,6 +24,12 @@ return [
         'name' => getenv('DB_NAME') ?: 'app',
     ],
 
+    // Сессии хранятся в таблице sessions (см. src/Session). lifetime — сколько
+    // секунд сессия считается живой; по нему же работает sessions:gc
+    'session' => [
+        'lifetime' => 7200,
+    ],
+
     // Пример секрета: зашифрованное значение (замените на своё после генерации)
     'secrets' => [
         'api_key' => 'enc:vjZPlw7Y9CxHXIG7Burbtu8wWhhgnWPZqTYTXu7GIsVYrYYn1uxqEwPTZwnjOXhQ',

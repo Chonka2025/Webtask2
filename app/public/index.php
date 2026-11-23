@@ -28,10 +28,15 @@ use App\Http\Request;
 use App\Http\Response;
 use App\Http\Router;
 use App\Logger;
+use App\Session\Session;
 
 $log = Logger::make();
 
-Bootstrap::db();
+$capsule = Bootstrap::db();
+
+// Сессии — в PostgreSQL. Обработчик подменяем до любого вывода и до старта
+// сессии: дальше контроллеры вызывают Session::start() сами, когда им нужно
+Session::register($capsule);
 
 $request = Request::fromGlobals();
 
