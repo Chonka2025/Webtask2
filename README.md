@@ -1,7 +1,8 @@
 # WebTrello
 
-Веб-приложение на чистом PHP 8.5 (без фреймворка) с Eloquent, мигратором и
-логированием. Крутится в Docker Compose.
+Веб-приложение на чистом PHP 8.5 (без фреймворка) с Eloquent, мигратором,
+логированием, единой точкой входа, сессиями в БД и консолью. Крутится в
+Docker Compose.
 
 ## Стек
 
@@ -38,6 +39,9 @@ Health-check: http://127.0.0.1:8080/health.php
 | `make migrate` | применить миграции БД |
 | `make psql` | консоль `psql` к PostgreSQL |
 | `make sh` | shell в php-контейнере |
+| `make console` | консольная команда: `make console ARGS="list"` |
+| `make cron-run` | один запуск планировщика (`schedule:run`) |
+| `make cron-logs` | логи сервиса `scheduler` (follow) |
 | `make clean` | остановить и удалить volume с данными БД |
 | `make mon-up` / `make mon-down` | поднять / остановить стек мониторинга |
 | `make mon-check` | проверить конфиги Prometheus, Alertmanager и blackbox |
@@ -84,6 +88,47 @@ Health-check: http://127.0.0.1:8080/health.php
 docker compose exec php tail -f /var/www/html/storage/logs/app.log
 ```
 
+### Маршрутизация
+
+Единственная точка входа — `app/public/index.php`: nginx отправляет туда все
+запросы, кроме инфраструктурных (`/health.php`, `/nginx-health`). Маршруты
+описаны в `app/routes.php`, разбор — `app/src/Http/Router.php`, общая база
+контроллеров — `app/src/Http/Controller.php`.
+
+- `/boards`, `/boards/{id}/edit`, `POST /boards`, `POST /boards/{id}`,
+  `POST /boards/{id}/delete` — эталонный модуль на контроллере.
+- `/boards.php` оставлен рабочим как совместимый адрес: разбирает `action=...`
+  из старых форм.
+- Остальные страницы пока обслуживает `LegacyController` по белому списку из
+  `app/legacy/` — так проект переводится на роутер постепенно, без поломки
+  рабочих адресов.
+- Неизвестный адрес теперь отдаёт честный `404` (раньше отдавалась главная
+  с кодом `200`).
+
+### Сессии
+
+Сессии хранятся в таблице `sessions` PostgreSQL (`app/src/Session`), а не в
+файлах: переживают пересоздание контейнера и видны из `psql`. Обработчик
+реализует `SessionHandlerInterface` и `SessionUpdateTimestampHandlerInterface`,
+параллельные запросы с одной cookie сериализуются через `pg_advisory_lock`.
+Включены `session.use_strict_mode`, cookie `HttpOnly` + `SameSite=Lax`;
+вероятностный GC в PHP отключён — просроченные сессии удаляет `sessions:gc`
+по расписанию.
+
+### Консоль и крон
+
+`app/bin/console` — единая консольная точка входа:
+
+```bash
+make console ARGS="list"
+make console ARGS="sessions:gc"
+make cron-run
+```
+
+Сервис `scheduler` в `compose.yaml` раз в минуту запускает `schedule:run`;
+тот по интервалам выполняет `sessions:gc`, `logs:prune`, `demo:cleanup`.
+Наложение запусков исключает `pg_try_advisory_lock`, логи — `make cron-logs`.
+
 ## Мониторинг
 
 Мониторинг подключается поверх базового стека отдельным compose-файлом —
@@ -105,7 +150,7 @@ make migrate
 
 ### Что нашёл
 
-В `boards.php` и `index.php` ошибки записи ловятся, логируются, но
+В формах досок и на главной странице ошибки записи ловятся, логируются, но
 пользователь всё равно получает `302`. То есть `INSERT` не прошёл, а
 HTTP-статус успешный: `HighErrorRate` (смотрит на 5xx) и black-box
 (смотрит на `health.php`) такой сбой не видят. Метрики приложения закрывают
@@ -153,18 +198,25 @@ make demo-write-fail                          # BoardWriteErrors + BoardsNotCrea
 ## Структура
 
 ```
-app/public/         веб-корень (index.php, boards.php, health.php, metrics.php)
-app/public/demo/    демо-эндпоинты для проверки алертов
+app/public/         веб-корень: index.php (фронт-контроллер), health.php, metrics.php
+app/legacy/         старые страницы вне web-корня (их подключает LegacyController)
+app/routes.php      таблица маршрутов
+app/views/          PHP-шаблоны: layout, boards, страницы ошибок
 app/src/            код приложения (PSR-4: App\ → src/)
   Bootstrap.php     инициализация Eloquent через Capsule
   Logger.php        фабрика логгера Monolog
   Metrics.php       счётчики и гистограммы Prometheus (no-op без мониторинга)
+  Http/             Request, Response, Router, Controller, контроллеры
+  Session/          сессии в PostgreSQL (обработчик + точка входа)
+  Console/          ядро консоли и команды (sessions:gc, logs:prune, ...)
   Models/           модели Eloquent (Demo, User, Board, BoardColumn, Card)
+app/bin/console     единая консольная точка входа
 app/instrumentation/ auto_prepend_file: RED-метрики для всех запросов
 app/database/
   migrate.php       CLI-скрипт запуска миграций
   migrations/       файлы миграций схемы
 app/storage/logs/   сюда пишется app.log (в .gitignore)
+app/storage/cache/  состояние планировщика, schedule.json (в .gitignore)
 docker/nginx/       Dockerfile + конфиг nginx (+ status.conf для :8081)
 docker/php/         Dockerfile + php.ini + пул php-fpm + monitoring.ini
 docker/postgres/    Dockerfile + postgresql.conf + init-скрипты
@@ -173,6 +225,6 @@ docker/grafana/     provisioning datasource + дашборд «Обзор сер
 docker/alertmanager/ маршруты писем и подавление симптомов
 docker/blackbox/    модули внешних HTTP-проб
 docs/runbooks/      что делать по каждому алерту
-compose.yaml        оркестрация сервисов
+compose.yaml        оркестрация сервисов (включая scheduler)
 compose.monitoring.yaml  мониторинг поверх базового стека
 ```

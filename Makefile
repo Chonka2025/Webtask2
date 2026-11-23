@@ -9,6 +9,7 @@ endif
 
 .DEFAULT_GOAL := help
 .PHONY: help init build up down ps logs clean composer migrate sh psql \
+	console cron-run cron-logs \
 	mon-up mon-down mon-ps mon-check mon-reload pg-monitoring demo-write-fail
 
 # Базовый стек — только compose.yaml. Мониторинг подключается вторым файлом через -f:
@@ -33,6 +34,9 @@ help:
 	@echo "make migrate   — применить миграции схемы БД"
 	@echo "make sh        — shell в php-контейнере"
 	@echo "make psql      — консоль psql к postgres"
+	@echo "make console   — консольная команда: make console ARGS=\"list\""
+	@echo "make cron-run  — выполнить schedule:run один раз (как это делает крон)"
+	@echo "make cron-logs — логи scheduler-контейнера (follow)"
 	@echo ""
 	@echo "Мониторинг (Prometheus + Grafana + Alertmanager + Mailpit):"
 	@echo "make mon-up    — поднять базу + мониторинг"
@@ -93,6 +97,20 @@ sh:
 
 psql:
 	docker compose exec postgres psql -U $(POSTGRES_USER) -d $(POSTGRES_DB)
+
+# Единая консольная точка входа. ARGS — имя команды и её аргументы:
+#   make console ARGS="list"
+#   make console ARGS="sessions:gc"
+console:
+	docker compose exec -u www-data php php bin/console $(ARGS)
+
+# Один запуск планировщика — ровно то, что делает сервис scheduler раз в минуту
+cron-run:
+	docker compose exec -u www-data php php bin/console schedule:run
+
+# Логи планировщика: видно, что крон тикает и какие задачи выполняет
+cron-logs:
+	docker compose logs -f scheduler
 
 mon-up:
 	$(COMPOSE_MON) up -d

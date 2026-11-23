@@ -55,6 +55,33 @@ services:
       start_period: 10s
     restart: unless-stopped
 
+  # Планировщик фоновых задач. Тот же образ и тот же код, что у php, но без
+  # php-fpm: раз в минуту запускает единую консоль, а что именно выполнять —
+  # решает schedule:run по своим интервалам (см. app/src/Console/Commands).
+  # Отдельный сервис, а не supervisord внутри php: не нужно ставить пакеты в
+  # образ и пересобирать его, а `docker compose logs scheduler` сразу показывает,
+  # что крон живой. На хосте ничего настраивать не надо — работает и на Windows.
+  scheduler:
+    image: ${DOCKERHUB_NAMESPACE}/devops-course-php:${IMAGE_TAG}
+    command: sh -c 'while :; do php bin/console schedule:run; sleep 60; done'
+    volumes:
+      - ./app:/var/www/html
+    environment:
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_NAME: ${POSTGRES_DB}
+      DB_USER: ${POSTGRES_USER}
+      DB_PASSWORD: ${POSTGRES_PASSWORD}
+      APP_ENV: ${APP_ENV:-dev}
+      APP_CIPHER_KEY: ${APP_CIPHER_KEY:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    # Тот же пользователь, что у воркеров php-fpm: файлы в app/storage
+    # (app.log, schedule.json) остаются доступны и приложению, и планировщику
+    user: www-data
+    restart: unless-stopped
+
   postgres:
     build:
       context: ./docker/postgres

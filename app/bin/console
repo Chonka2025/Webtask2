@@ -1,0 +1,21 @@
+#!/usr/bin/env php
+<?php
+
+declare(strict_types=1);
+
+/**
+ * Единственная точка входа консольных команд.
+ *
+ *   php bin/console list
+ *   php bin/console sessions:gc
+ *   php bin/console schedule:run
+ *
+ * Запускается из контейнера (php или scheduler) либо с хоста — код возврата
+ * пригоден для cron/supervisord.
+ */
+
+require __DIR__ . '/../vendor/autoload.php';
+
+use App\Console\Kernel;
+
+exit((new Kernel())->run($argv));
