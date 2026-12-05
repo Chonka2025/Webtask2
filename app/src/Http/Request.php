@@ -92,6 +92,17 @@ final class Request
         return array_key_exists($key, $this->post) || array_key_exists($key, $this->query);
     }
 
+    /**
+     * Все параметры запроса одним массивом: query + POST.
+     * POST приоритетнее — для форм это привычное поведение.
+     *
+     * @return array<string, mixed>
+     */
+    public function all(): array
+    {
+        return array_merge($this->query, $this->post);
+    }
+
     public function server(string $key, mixed $default = null): mixed
     {
         return $this->server[$key] ?? $default;
