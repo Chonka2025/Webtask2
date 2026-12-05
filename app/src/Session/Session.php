@@ -93,11 +93,27 @@ final class Session
         return is_array($flash) ? $flash : null;
     }
 
-    /** Полностью удалить сессию (пригодится будущему логауту). */
+    /** Полностью удалить сессию и cookie (используется при выходе). */
     public static function destroy(): void
     {
         self::start();
         $_SESSION = [];
+
+        // Удаляем и cookie: иначе браузер продолжит присылать мёртвый id,
+        // а строгий режим будет каждый раз генерировать новый
+        if (ini_get('session.use_cookies')) {
+            $params = session_get_cookie_params();
+
+            setcookie(session_name(), '', [
+                'expires'  => time() - 42000,
+                'path'     => $params['path'],
+                'domain'   => $params['domain'],
+                'secure'   => (bool) $params['secure'],
+                'httponly' => (bool) $params['httponly'],
+                'samesite' => $params['samesite'] ?? 'Lax',
+            ]);
+        }
+
         session_destroy();
     }
 

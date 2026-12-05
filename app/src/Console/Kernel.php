@@ -8,6 +8,7 @@ use App\Console\Commands\DemoCleanup;
 use App\Console\Commands\LogsPrune;
 use App\Console\Commands\ScheduleRun;
 use App\Console\Commands\SessionsGc;
+use App\Console\Commands\UserPassword;
 use App\Logger;
 use Throwable;
 
@@ -28,6 +29,7 @@ final class Kernel
         $this->add(new SessionsGc());
         $this->add(new LogsPrune());
         $this->add(new DemoCleanup());
+        $this->add(new UserPassword());
         $this->add(new ScheduleRun($this));
     }
 

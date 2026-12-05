@@ -19,13 +19,18 @@ declare(strict_types=1);
         body { font-family: system-ui, sans-serif; max-width: 860px; margin: 2rem auto; padding: 0 1rem; color: #1c1c1c; }
         h1 { font-size: 1.4rem; }
         h2 { font-size: 1.1rem; margin-top: 2rem; }
-        nav a { margin-right: 1rem; }
+        nav { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; }
+        nav a { margin-right: 0; }
+        nav form { display: inline; }
+        button.link { background: none; color: #2563eb; padding: 0; text-decoration: underline; }
+        button.link:hover { background: none; color: #1d4ed8; }
         .flash { padding: .6rem 1rem; border-radius: 6px; margin: 1rem 0; }
         .flash.ok { background: #e6f6ec; color: #0a7a2f; }
         .flash.err { background: #fdecea; color: #b00020; }
         form.card { background: #f6f6f6; padding: 1rem; border-radius: 6px; display: grid; gap: .6rem; max-width: 420px; }
         form.card label { display: grid; gap: .2rem; font-size: .9rem; }
-        form.card input[type=text], form.card select { padding: .45rem; border: 1px solid #ccc; border-radius: 4px; }
+        form.card input[type=text], form.card input[type=email], form.card input[type=password], form.card select { padding: .45rem; border: 1px solid #ccc; border-radius: 4px; }
+        .field-error { color: #b00020; font-size: .85rem; }
         form.card .row { display: flex; gap: .6rem; align-items: center; }
         button { padding: .5rem 1.2rem; border: 0; border-radius: 4px; background: #2563eb; color: #fff; cursor: pointer; }
         button:hover { background: #1d4ed8; }
@@ -42,6 +47,17 @@ declare(strict_types=1);
     <nav>
         <a href="/">← Главная</a>
         <a href="/boards">Доски (CRUD)</a>
+
+        <?php $currentUser = \App\Auth\Auth::user(); ?>
+        <?php if ($currentUser === null): ?>
+            <a href="/login">Вход</a>
+            <a href="/register">Регистрация</a>
+        <?php else: ?>
+            <span>Вы вошли как <strong><?= e($currentUser->name) ?></strong></span>
+            <form method="post" action="/logout">
+                <button type="submit" class="link">Выйти</button>
+            </form>
+        <?php endif; ?>
     </nav>
 
     <h1><?= e($title) ?></h1>

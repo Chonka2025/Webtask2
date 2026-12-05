@@ -11,6 +11,7 @@ declare(strict_types=1);
  */
 
 use App\Http\Controllers\BoardController;
+use App\Http\Controllers\FrontendController;
 use App\Http\Controllers\LegacyController;
 use App\Http\Router;
 
@@ -30,6 +31,15 @@ $router->post('/boards/{id}/delete', [BoardController::class, 'destroy']);
 // закешированные формы (там действие передаётся полем action=...)
 $router->get('/boards.php', [BoardController::class, 'legacy']);
 $router->post('/boards.php', [BoardController::class, 'legacy']);
+
+// --- Аутентификация ---
+// GET показывает форму, POST обрабатывает её. Выход — только POST:
+// перехода по ссылке недостаточно, чтобы завершить сессию.
+$router->get('/register', [FrontendController::class, 'showRegister']);
+$router->post('/register', [FrontendController::class, 'register']);
+$router->get('/login', [FrontendController::class, 'showLogin']);
+$router->post('/login', [FrontendController::class, 'login']);
+$router->post('/logout', [FrontendController::class, 'logout']);
 
 // --- Всё остальное пока обслуживают старые скрипты ---
 // Так проект переводится на единую точку входа постепенно: роутер уже работает,

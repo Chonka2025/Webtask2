@@ -68,22 +68,29 @@ final class DatabaseSessionHandler implements \SessionHandlerInterface, \Session
 
     public function write(string $id, string $data): bool
     {
+        // user_id дублируется в отдельную колонку: payload остаётся источником
+        // истины, но по таблице sessions видно, какая сессия авторизована.
+        // Auth::login() кладёт user_id в $_SESSION, дальше это делает обработчик.
+        $userId = isset($_SESSION['user_id']) ? (int) $_SESSION['user_id'] : null;
+
         // ON CONFLICT вместо update+insert: строка создаётся и обновляется
         // одним запросом, без гонки между проверкой и вставкой
         $this->connection->statement(
-            'insert into sessions (id, payload, last_activity, ip, user_agent)
-             values (?, ?, ?, ?, ?)
+            'insert into sessions (id, payload, last_activity, ip, user_agent, user_id)
+             values (?, ?, ?, ?, ?, ?)
              on conflict (id) do update set
                  payload       = excluded.payload,
                  last_activity = excluded.last_activity,
                  ip            = excluded.ip,
-                 user_agent    = excluded.user_agent',
+                 user_agent    = excluded.user_agent,
+                 user_id       = excluded.user_id',
             [
                 $id,
                 $data,
                 time(),
                 $this->clientIp(),
                 $this->clientUserAgent(),
+                $userId,
             ],
         );
 
@@ -110,13 +117,19 @@ final class DatabaseSessionHandler implements \SessionHandlerInterface, \Session
     }
 
     /**
-     * Проверка формата идентификатора. Нужна для session.use_strict_mode:
-     * PHP не примет от клиента идентификатор, который не похож на сгенерированный
-     * им самим (защита от фиксации сессии).
+     * Проверка идентификатора для session.use_strict_mode.
+     *
+     * Недостаточно проверить формат: иначе клиент мог бы подставить любой
+     * «красивый» id и зафиксировать сессию. Строгий режим должен принимать
+     * только тот идентификатор, который уже есть в хранилище.
      */
     public function validateId(string $id): bool
     {
-        return preg_match('/^[A-Za-z0-9,-]{22,128}$/', $id) === 1;
+        if (preg_match('/^[A-Za-z0-9,-]{22,128}$/', $id) !== 1) {
+            return false;
+        }
+
+        return $this->connection->table('sessions')->where('id', $id)->exists();
     }
 
     /**

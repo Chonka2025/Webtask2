@@ -99,6 +99,8 @@ docker compose exec php tail -f /var/www/html/storage/logs/app.log
   `POST /boards/{id}/delete` — эталонный модуль на контроллере.
 - `/boards.php` оставлен рабочим как совместимый адрес: разбирает `action=...`
   из старых форм.
+- `/register`, `/login` (GET — форма, POST — обработка), `POST /logout` —
+  регистрация и сессионная аутентификация.
 - Остальные страницы пока обслуживает `LegacyController` по белому списку из
   `app/legacy/` — так проект переводится на роутер постепенно, без поломки
   рабочих адресов.
@@ -115,6 +117,19 @@ docker compose exec php tail -f /var/www/html/storage/logs/app.log
 вероятностный GC в PHP отключён — просроченные сессии удаляет `sessions:gc`
 по расписанию.
 
+### Аутентификация
+
+Формы `/register` и `/login` работают через валидируемые запросы
+(`app/src/Http/Requests`): параметры проверяются по правилам, затем выполняется
+логика и возвращается модель результата (`app/src/Http/Responses`). Контроллер
+только превращает её в страницу с ошибками `422` или в редирект с флешем.
+
+Пароли хранятся как хеш `password_hash()`; в сессии лежит `user_id`. При входе
+идентификатор сессии перегенерируется, при выходе сессия и cookie удаляются.
+Колонка `sessions.user_id` показывает, какая сессия авторизована. Пароль
+существующего пользователя можно задать командой
+`make console ARGS="user:password <email> <пароль>"`.
+
 ### Консоль и крон
 
 `app/bin/console` — единая консольная точка входа:
@@ -122,6 +137,7 @@ docker compose exec php tail -f /var/www/html/storage/logs/app.log
 ```bash
 make console ARGS="list"
 make console ARGS="sessions:gc"
+make console ARGS="user:password student@example.com новый-пароль"
 make cron-run
 ```
 
@@ -201,12 +217,16 @@ make demo-write-fail                          # BoardWriteErrors + BoardsNotCrea
 app/public/         веб-корень: index.php (фронт-контроллер), health.php, metrics.php
 app/legacy/         старые страницы вне web-корня (их подключает LegacyController)
 app/routes.php      таблица маршрутов
-app/views/          PHP-шаблоны: layout, boards, страницы ошибок
+app/views/          PHP-шаблоны: layout, boards, auth, страницы ошибок
 app/src/            код приложения (PSR-4: App\ → src/)
   Bootstrap.php     инициализация Eloquent через Capsule
   Logger.php        фабрика логгера Monolog
   Metrics.php       счётчики и гистограммы Prometheus (no-op без мониторинга)
   Http/             Request, Response, Router, Controller, контроллеры
+  Http/Requests/    валидируемые запросы: правила + execute()
+  Http/Responses/   модели результата: успех и ошибки
+  Http/Validation/  валидатор параметров и исключение валидации
+  Auth/             регистрация, вход и выход на сессии
   Session/          сессии в PostgreSQL (обработчик + точка входа)
   Console/          ядро консоли и команды (sessions:gc, logs:prune, ...)
   Models/           модели Eloquent (Demo, User, Board, BoardColumn, Card)
