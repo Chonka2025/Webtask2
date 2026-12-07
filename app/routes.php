@@ -11,6 +11,8 @@ declare(strict_types=1);
  */
 
 use App\Http\Controllers\Api\BoardApiController;
+use App\Http\Controllers\Api\CardApiController;
+use App\Http\Controllers\Api\UserApiController;
 use App\Http\Controllers\BoardController;
 use App\Http\Controllers\FrontendController;
 use App\Http\Controllers\LegacyController;
@@ -42,6 +44,15 @@ $router->get('/login', [FrontendController::class, 'showLogin']);
 $router->post('/login', [FrontendController::class, 'login']);
 $router->post('/logout', [FrontendController::class, 'logout']);
 
+// --- JSON API: пользователь ---
+// Тот же контракт, что у стартера: SPA работает с /api/frontend/*.
+// Поля пользователя лежат плоско, ошибки — с parameter_errors.
+$router->post('/api/frontend/register', [UserApiController::class, 'registerAction']);
+$router->post('/api/frontend/login', [UserApiController::class, 'loginAction']);
+$router->get('/api/frontend/user', [UserApiController::class, 'userAction']);
+$router->get('/api/frontend/logout', [UserApiController::class, 'logoutAction']);
+$router->post('/api/frontend/logout', [UserApiController::class, 'logoutAction']);
+
 // --- JSON API: доски и колонки ---
 // Все методы требуют авторизации. Ответ — конверт
 // {is_successful, time, ...}; ошибки — 401/403/404/422 в том же формате.
@@ -57,6 +68,14 @@ $router->post('/api/boards/{board_id}/columns', [BoardApiController::class, 'cre
 $router->post('/api/boards/{board_id}/columns/{column_id}', [BoardApiController::class, 'editBoardColumnAction']);
 $router->post('/api/boards/{board_id}/columns/{column_id}/delete', [BoardApiController::class, 'deleteBoardColumnAction']);
 $router->post('/api/boards/{board_id}/columns/{column_id}/move', [BoardApiController::class, 'moveBoardColumnAction']);
+
+// --- JSON API: карточки ---
+// Карточка всегда вложена в колонку конкретной доски. Доступ проверяется
+// по доске, а колонка и карточка — на принадлежность этой доске/колонке.
+$router->get('/api/boards/{board_id}/columns/{column_id}/cards', [CardApiController::class, 'cardsAction']);
+$router->post('/api/boards/{board_id}/columns/{column_id}/cards', [CardApiController::class, 'createCardAction']);
+$router->post('/api/boards/{board_id}/columns/{column_id}/cards/{card_id}', [CardApiController::class, 'editCardAction']);
+$router->post('/api/boards/{board_id}/columns/{column_id}/cards/{card_id}/delete', [CardApiController::class, 'deleteCardAction']);
 
 // --- Всё остальное пока обслуживают старые скрипты ---
 // Так проект переводится на единую точку входа постепенно: роутер уже работает,
