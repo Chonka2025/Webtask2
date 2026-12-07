@@ -2,3 +2,5 @@
 app/vendor/
 app/storage/logs/*.log
 app/storage/cache/
+frontend/node_modules/
+app/public/app/
