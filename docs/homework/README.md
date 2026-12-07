@@ -23,9 +23,12 @@
 - [11. Валидируемые запросы и модели ответа](#11-валидируемые-запросы-и-модели-ответа)
 - [12. Регистрация и авторизация](#12-регистрация-и-авторизация)
 - [13. JSON API досок и колонок](#13-json-api-досок-и-колонок)
-- [14. Фронтенд: формы входа и регистрации (стартер)](#14-фронтенд-формы-входа-и-регистрации-стартер)
-- [15. Остановка и очистка](#15-остановка-и-очистка)
-- [16. Типичные проблемы](#16-типичные-проблемы)
+- [14. JSON API пользователя](#14-json-api-пользователя)
+- [15. JSON API карточек](#15-json-api-карточек)
+- [16. SPA: доски, колонки и карточки](#16-spa-доски-колонки-и-карточки)
+- [17. Фронтенд стартера: формы входа и регистрации](#17-фронтенд-стартера-формы-входа-и-регистрации)
+- [18. Остановка и очистка](#18-остановка-и-очистка)
+- [19. Типичные проблемы](#19-типичные-проблемы)
 
 ---
 
@@ -38,7 +41,8 @@
 - `make` — необязательно: в файле для каждой команды есть прямой аналог
   `docker compose ...`. На Windows без `make` используйте PowerShell-варианты
   или Git Bash / WSL.
-- Node.js 20+ и npm — только для задания 14 (стартер).
+- Node.js 20+ и npm — для SPA основного проекта и для стартера
+  (разделы 16 и 17).
 - Свободные порты:
 
 | Что | Порт на хосте |
@@ -140,6 +144,22 @@ curl.exe -sS -o NUL -w "HTTP %{http_code}`n" http://127.0.0.1:8080/nginx-health
     'api_key' => 'enc:vjZPlw7Y9CxHXIG7Burbtu8wWhhgnWPZqTYTXu7GIsVYrYYn1uxqEwPTZwnjOXhQ',
 ],
 ```
+
+В `app/config/dev.php` есть не только `secrets.api_key`, но и доступы к БД:
+
+```php
+'db' => [
+    'host'     => 'enc:...',
+    'port'     => 'enc:...',
+    'name'     => 'enc:...',
+    'username' => 'enc:...',
+    'password' => 'enc:...',
+],
+```
+
+`App\Bootstrap::db()` читает их через `Config::get('db.*')`, поэтому открытых
+логина и пароля в конфиге нет. Переменные `DB_*` остались запасным вариантом
+для production-деплоя; в `dev` они не используются.
 
 Шифруем строку и расшифровываем её обратно:
 
@@ -926,7 +946,202 @@ docker compose exec -T postgres psql -U app -d app -c "select (select count(*) f
 
 ---
 
-## 14. Фронтенд: формы входа и регистрации (стартер)
+## 14. JSON API пользователя
+
+**Что сделано.** В основном проекте появился JSON API пользователя с тем же
+контрактом, что у стартера: `/api/frontend/*`. Он нужен SPA: клиент один раз
+спрашивает «кто я?», входит, регистрируется и выходит. Сессия та же, что у
+HTML-форм: cookie `PHPSESSID` и запись в таблице `sessions`.
+
+**Эндпоинты:**
+
+| Метод | Путь | Тело | Ответ |
+|---|---|---|---|
+| POST | `/api/frontend/register` | `name`, `email`, `password` | поля пользователя, `201` |
+| POST | `/api/frontend/login` | `email`, `password` | поля пользователя |
+| GET | `/api/frontend/user` | — | поля пользователя; `401`, если гость |
+| GET / POST | `/api/frontend/logout` | — | пусто |
+
+Поля пользователя лежат плоско рядом с конвертом: `user_id`, `email`, `name`,
+`created_datetime`, `updated_datetime`. Пароль и хеш не возвращаются.
+
+### Демонстрация
+
+```powershell
+$BASE = 'http://127.0.0.1:8080'
+$JAR  = 'D:\Temp\fjodo\opencode\spa-cookies.txt'
+Remove-Item $JAR -ErrorAction SilentlyContinue
+
+# гость
+curl.exe -sS -b $JAR -w "`nHTTP %{http_code}`n" "$BASE/api/frontend/user"
+
+# вход (form-urlencoded тоже принимается)
+curl.exe -sS -c $JAR -b $JAR -w "`nHTTP %{http_code}`n" `
+  --data-urlencode "email=student@example.com" `
+  --data-urlencode "password=student123" `
+  "$BASE/api/frontend/login"
+
+# кто я
+curl.exe -sS -b $JAR "$BASE/api/frontend/user"
+
+# выход
+curl.exe -sS -b $JAR -c $JAR -o NUL -w "logout: HTTP %{http_code}`n" "$BASE/api/frontend/logout"
+
+# снова гость
+curl.exe -sS -b $JAR -o NUL -w "user after logout: HTTP %{http_code}`n" "$BASE/api/frontend/user"
+```
+
+Ожидаемо: `401` → `200` с `user_id` и `email` → `200` → `200` → `401`.
+Неверный пароль даёт `401` и `parameter_errors.email`.
+
+**Файлы:** `app/src/Http/Controllers/Api/UserApiController.php`,
+`app/routes.php`, `app/src/Auth/Auth.php`.
+
+---
+
+## 15. JSON API карточек
+
+**Что сделано.** Добавлен CRUD карточек. Маршрут вложенный: карточка всегда
+принадлежит колонке конкретной доски.
+
+**Доступ:** тот же, что у досок и колонок — читать можно свои и публичные
+доски, создавать, менять и удалять — только владелец. Колонка проверяется на
+принадлежность доске, карточка — колонке.
+
+**Эндпоинты:**
+
+| Метод | Путь | Тело | Ответ |
+|---|---|---|---|
+| GET | `/api/boards/{board_id}/columns/{column_id}/cards` | — | `cards` |
+| POST | `/api/boards/{board_id}/columns/{column_id}/cards` | `title`, `content?`, `color?` | `card`, `201` |
+| POST | `/api/boards/{board_id}/columns/{column_id}/cards/{card_id}` | `title`, `content?`, `color?` | `card` |
+| POST | `/api/boards/{board_id}/columns/{column_id}/cards/{card_id}/delete` | — | пусто |
+
+`sort_index` при создании ставится в конец колонки; после удаления позиции
+схлопываются (`0, 1, 2, ...`). Удаление колонки и доски каскадно удаляет
+карточки.
+
+### Демонстрация
+
+```powershell
+$BASE = 'http://127.0.0.1:8080'
+$JAR  = 'D:\Temp\fjodo\opencode\cards-cookies.txt'
+Remove-Item $JAR -ErrorAction SilentlyContinue
+
+curl.exe -sS -c $JAR -b $JAR -o NUL `
+  --data-urlencode "email=student@example.com" `
+  --data-urlencode "password=student123" `
+  "$BASE/api/frontend/login"
+
+# берём первую доступную доску или создаём новую
+$BOARD = (curl.exe -sS -b $JAR "$BASE/api/boards" | ConvertFrom-Json).boards[0].board_id
+if (-not $BOARD) {
+  $BOARD = (curl.exe -sS -b $JAR `
+    --data-urlencode "title=Доска для карточек" `
+    --data-urlencode "is_public=true" `
+    "$BASE/api/boards" | ConvertFrom-Json).board.board_id
+}
+
+# колонка
+$COLUMN = (curl.exe -sS -b $JAR `
+  --data-urlencode "title=В работе" `
+  --data-urlencode "color=aabbcc" `
+  "$BASE/api/boards/$BOARD/columns" | ConvertFrom-Json).board_column.column_id
+
+# карточка
+$CARD = (curl.exe -sS -b $JAR `
+  --data-urlencode "title=Первая карточка" `
+  --data-urlencode "content=Проверить CRUD" `
+  "$BASE/api/boards/$BOARD/columns/$COLUMN/cards" | ConvertFrom-Json).card.card_id
+
+# список
+curl.exe -sS -b $JAR "$BASE/api/boards/$BOARD/columns/$COLUMN/cards"
+
+# редактирование
+curl.exe -sS -b $JAR `
+  --data-urlencode "title=Первая карточка (изменена)" `
+  --data-urlencode "content=Новый текст" `
+  --data-urlencode "color=00ff00" `
+  "$BASE/api/boards/$BOARD/columns/$COLUMN/cards/$CARD"
+
+# удаление карточки и колонки
+curl.exe -sS -b $JAR -o NUL -w "delete card: HTTP %{http_code}`n" `
+  -X POST "$BASE/api/boards/$BOARD/columns/$COLUMN/cards/$CARD/delete"
+curl.exe -sS -b $JAR -o NUL -w "delete column: HTTP %{http_code}`n" `
+  -X POST "$BASE/api/boards/$BOARD/columns/$COLUMN/delete"
+```
+
+Ожидаемо: `201` при создании, `200` при чтении/редактировании, `200` при
+удалении, `404` на чужую или несуществующую колонку.
+
+**Файлы:** `app/src/Http/Controllers/Api/CardApiController.php`,
+`app/src/Models/Card.php`, `app/routes.php`.
+
+---
+
+## 16. SPA: доски, колонки и карточки
+
+**Что сделано.** В основной проект добавлен фронтенд на Vite + React +
+TypeScript + React Router + Tailwind. Структура — упрощённый Feature-Sliced
+Design: `app`, `pages`, `features`, `widgets`, `shared`.
+
+Реализовано:
+
+- `AuthProvider` и `RequireAuth`: состояние пользователя из `/api/frontend/user`,
+  защищённые маршруты, редирект гостя на `/login`;
+- страницы `/login`, `/register`, `/boards`, `/boards/:boardId`;
+- список досок: создание, удаление своей доски, переход в доску;
+- доска: создание и переименование колонок, удаление колонки, создание,
+  редактирование и удаление карточек;
+- публичные доски открываются только для просмотра.
+
+SPA живёт по префиксу **`/app/`**, чтобы не перекрывать HTML-страницы
+заданий (`/boards`, `/login`, `/register`). React Router получает `basename`
+из `import.meta.env.BASE_URL`.
+
+**Сборка и запуск.** Собранная SPA попадает в `app/public/app/` и раздаётся
+nginx:
+
+```powershell
+cd frontend
+npm install
+npm run build
+```
+
+Открыть <http://127.0.0.1:8080/app/>. Регистрация → вход → создание доски →
+открыть доску → создать колонку и карточку.
+
+**Dev-режим** (Vite с HMR, `/api` проксируется на nginx `:8080`):
+
+```powershell
+cd frontend
+npm run dev
+```
+
+Открыть <http://localhost:5173/app/>. Хост должен совпадать с тем, куда идут
+запросы (`localhost`), иначе браузер не отправит cookie сессии.
+
+**Проверки качества:**
+
+```powershell
+npm run lint         # oxlint
+npm run format:check # prettier
+npm run lint:fsd     # steiger, правила FSD
+npm run build        # tsc + vite
+```
+
+Ожидаемо: все команды завершаются без ошибок. В `steiger.config.js` отключены
+четыре структурных правила, которые конфликтуют с упрощённой раскладкой
+стартера; проверка запрещённых импортов между слоями остаётся включённой.
+
+**Файлы:** `frontend/src/app/`, `frontend/src/pages/boards/`,
+`frontend/src/pages/board/`, `frontend/src/shared/lib/api/boards.ts`,
+`frontend/vite.config.ts`, `frontend/steiger.config.js`,
+`docker/nginx/conf.d/default.conf`.
+
+---
+
+## 17. Фронтенд стартера: формы входа и регистрации
 
 **Что сделано.** В отдельном проекте `vyatgu-web-app-starter/` восстановлена
 отправка форм: в `useLoginForm.ts` и `useRegisterForm.ts` вместо `// TODO`
@@ -998,7 +1213,7 @@ npm run build
 
 ---
 
-## 15. Остановка и очистка
+## 18. Остановка и очистка
 
 Основной проект:
 
@@ -1032,7 +1247,7 @@ docker compose down -v
 
 ---
 
-## 16. Типичные проблемы
+## 19. Типичные проблемы
 
 | Симптом | Причина и решение |
 |---|---|
@@ -1048,14 +1263,17 @@ docker compose down -v
 | Стартер на `:8090` отдаёт `404` на `/` | Не собрана SPA: `cd frontend && npm run build`. |
 | Вход в стартере «слетает» | Открыты разные хосты (`localhost` и `127.0.0.1`) — cookie привязана к хосту. Использовать один. |
 | API отвечает `401`, хотя вход выполнен | Запрос без cookie-банки: добавить `-b cookies.txt` (и `-c cookies.txt` при входе). |
+| SPA на `/app/` отдаёт `404` или пустую страницу | Не собрана SPA: `cd frontend && npm run build`; проверить, что существует `app/public/app/index.html`. |
+| `npm run build` падает на типах | Обновить зависимости: `cd frontend && npm install`, затем повторить сборку. |
 
 ---
 
-## Короткий сценарий показа (5–7 минут)
+## Короткий сценарий показа (8–10 минут)
 
 1. `docker compose ps` + `curl /health.php` — инфраструктура жива.
 2. `docker compose exec php php bin/cipher.php encrypt "x"` и
-   `Config::get('secrets.api_key')` — шифрование.
+   `Config::get('secrets.api_key')` — шифрование; там же зашифрованные
+   доступы к БД в `config/dev.php`.
 3. `\dt` в psql — 4 таблицы задания (+ служебные).
 4. Открыть `static/index.html` — секундомер.
 5. `make mon-up` → Grafana, Prometheus `/targets`; `make demo-write-fail` →
@@ -1064,5 +1282,7 @@ docker compose down -v
 7. Вход → строка в `sessions` → `docker compose restart php` → сессия жива.
 8. `bin/console list` и `schedule:run` — консоль и крон.
 9. `/register` с ошибками → `422`; успешная регистрация → `302`.
-10. API: `401` → логин → создание доски и колонок → move → удаление.
-11. Стартер: `npm run dev`, регистрация и вход на `localhost:5173`.
+10. API: `401` → логин → создание доски, колонок → move → карточки → удаление.
+11. `/api/frontend/*`: гость `401` → вход → `user` → выход.
+12. `/app/` — SPA: регистрация, доска, колонки и карточки.
+13. Стартер: `npm run dev`, регистрация и вход на `localhost:5173`.

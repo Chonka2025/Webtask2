@@ -21,9 +21,13 @@ make init       # создать .env из .env.example
 make up         # собрать (если нужно) и запустить контейнеры
 make composer   # установить PHP-зависимости
 make migrate    # применить миграции схемы
+
+# SPA (нужна для /app/)
+cd frontend && npm install && npm run build
 ```
 
-Приложение: http://127.0.0.1:8080/
+Приложение (HTML-страницы заданий): http://127.0.0.1:8080/
+SPA: http://127.0.0.1:8080/app/
 Health-check: http://127.0.0.1:8080/health.php
 
 ## Команды
@@ -66,8 +70,10 @@ Health-check: http://127.0.0.1:8080/health.php
 
 После правки `.env` перезапустите контейнеры: `make down && make up`.
 
-Приложение читает доступы к БД из переменных окружения `DB_HOST`, `DB_PORT`,
-`DB_NAME`, `DB_USER`, `DB_PASSWORD` — их пробрасывает `compose.yaml`.
+Приложение читает доступы к БД из `app/config/dev.php`, где они записаны как
+`enc:...` и расшифровываются `App\Config\Config` ключом `APP_CIPHER_KEY`.
+`Bootstrap::db()` больше не ходит в `DB_*` напрямую: переменные окружения
+остались запасным вариантом для production-деплоя.
 
 ## Приложение
 
@@ -107,7 +113,7 @@ docker compose exec php tail -f /var/www/html/storage/logs/app.log
 - Неизвестный адрес теперь отдаёт честный `404` (раньше отдавалась главная
   с кодом `200`).
 
-### JSON API: доски и колонки
+### JSON API: пользователь, доски, колонки, карточки
 
 API живёт под `/api/` и требует авторизованного пользователя (сессионная
 cookie). Ответы — JSON-конверт:
@@ -131,11 +137,42 @@ cookie). Ответы — JSON-конверт:
 | POST | `/api/boards/{board_id}/columns/{column_id}` | `title`, `color?` | `board_column` |
 | POST | `/api/boards/{board_id}/columns/{column_id}/delete` | — | пусто |
 | POST | `/api/boards/{board_id}/columns/{column_id}/move` | `direction`: `left` или `right` | `board_columns` |
+| POST | `/api/frontend/register` | `name`, `email`, `password` | поля пользователя, `201` |
+| POST | `/api/frontend/login` | `email`, `password` | поля пользователя |
+| GET | `/api/frontend/user` | — | поля пользователя; `401` для гостя |
+| GET / POST | `/api/frontend/logout` | — | пусто |
+| GET | `/api/boards/{board_id}/columns/{column_id}/cards` | — | `cards` |
+| POST | `/api/boards/{board_id}/columns/{column_id}/cards` | `title`, `content?`, `color?` | `card`, `201` |
+| POST | `/api/boards/{board_id}/columns/{column_id}/cards/{card_id}` | `title`, `content?`, `color?` | `card` |
+| POST | `/api/boards/{board_id}/columns/{column_id}/cards/{card_id}/delete` | — | пусто |
 
-Создавать, менять и удалять доски/колонки может только владелец доски;
+Создавать, менять и удалять доски/колонки/карточки может только владелец доски;
 читать — владелец и все авторизованные пользователи, если доска публичная.
 Тело запроса — JSON (`Content-Type: application/json`), но form-urlencoded
 тоже поддерживается.
+
+### SPA
+
+Фронтенд лежит в `frontend/`: Vite, React, TypeScript, React Router, Tailwind,
+oxlint, Prettier и Steiger для проверки Feature-Sliced Design. Собранная SPA
+раздаётся nginx по префиксу `/app/` и не перекрывает HTML-страницы заданий
+(`/boards`, `/login`, `/register`).
+
+```bash
+cd frontend
+npm install
+npm run build   # tsc + vite → app/public/app/
+npm run dev     # http://localhost:5173/app/, /api проксируется на :8080
+```
+
+Проверки: `npm run lint`, `npm run format:check`, `npm run lint:fsd`,
+`npm run build`.
+
+Маршруты: `/app/login`, `/app/register`, `/app/boards`,
+`/app/boards/:boardId`. `AuthProvider` держит пользователя из
+`/api/frontend/user`, `RequireAuth` закрывает доски от гостя. На странице
+доски создаются и переименовываются колонки, создаются, редактируются и
+удаляются карточки; публичная чужая доска открывается только для просмотра.
 
 ### Сессии
 
@@ -245,6 +282,7 @@ make demo-write-fail                          # BoardWriteErrors + BoardsNotCrea
 
 ```
 app/public/         веб-корень: index.php (фронт-контроллер), health.php, metrics.php
+app/public/app/     собранная SPA (в .gitignore), раздаётся по /app/
 app/legacy/         старые страницы вне web-корня (их подключает LegacyController)
 app/routes.php      таблица маршрутов
 app/views/          PHP-шаблоны: layout, boards, auth, страницы ошибок
@@ -276,6 +314,7 @@ docker/alertmanager/ маршруты писем и подавление сим�
 docker/blackbox/    модули внешних HTTP-проб
 docs/runbooks/      что делать по каждому алерту
 docs/homework/      инструкция запуска и демонстрации всех заданий
+frontend/           SPA: React + Vite + TS + Router + Tailwind + Steiger
 compose.yaml        оркестрация сервисов (включая scheduler)
 compose.monitoring.yaml  мониторинг поверх базового стека
 ```
