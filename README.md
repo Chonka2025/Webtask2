@@ -275,6 +275,7 @@ docker/grafana/     provisioning datasource + дашборд «Обзор сер
 docker/alertmanager/ маршруты писем и подавление симптомов
 docker/blackbox/    модули внешних HTTP-проб
 docs/runbooks/      что делать по каждому алерту
+docs/homework/      инструкция запуска и демонстрации всех заданий
 compose.yaml        оркестрация сервисов (включая scheduler)
 compose.monitoring.yaml  мониторинг поверх базового стека
 ```
