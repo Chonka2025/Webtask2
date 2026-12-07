@@ -107,6 +107,36 @@ docker compose exec php tail -f /var/www/html/storage/logs/app.log
 - Неизвестный адрес теперь отдаёт честный `404` (раньше отдавалась главная
   с кодом `200`).
 
+### JSON API: доски и колонки
+
+API живёт под `/api/` и требует авторизованного пользователя (сессионная
+cookie). Ответы — JSON-конверт:
+
+```json
+{"is_successful": true, "time": "2026-12-07T12:00:00+03:00", "boards": []}
+```
+
+Ошибки: `401` — нет авторизации, `403` — чужая доска, `404` — ресурс не
+найден, `422` — ошибка валидации. В ошибках есть `error`, `errors`
+(`поле => сообщение`) и `parameter_errors` (`поле => [сообщение]`).
+
+| Метод | Путь | Тело / параметры | Ответ |
+|---|---|---|---|
+| GET | `/api/boards` | — | `boards` — свои и публичные доски |
+| POST | `/api/boards` | `title`, `is_public?` | `board` |
+| POST | `/api/boards/{id}` | `title`, `is_public?` | `board` |
+| POST | `/api/boards/{id}/delete` | — | пусто |
+| GET | `/api/boards/{board_id}/columns` | — | `board_columns` |
+| POST | `/api/boards/{board_id}/columns` | `title`, `color?` | `board_column` |
+| POST | `/api/boards/{board_id}/columns/{column_id}` | `title`, `color?` | `board_column` |
+| POST | `/api/boards/{board_id}/columns/{column_id}/delete` | — | пусто |
+| POST | `/api/boards/{board_id}/columns/{column_id}/move` | `direction`: `left` или `right` | `board_columns` |
+
+Создавать, менять и удалять доски/колонки может только владелец доски;
+читать — владелец и все авторизованные пользователи, если доска публичная.
+Тело запроса — JSON (`Content-Type: application/json`), но form-urlencoded
+тоже поддерживается.
+
 ### Сессии
 
 Сессии хранятся в таблице `sessions` PostgreSQL (`app/src/Session`), а не в

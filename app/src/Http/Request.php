@@ -13,13 +13,11 @@ namespace App\Http;
  */
 final class Request
 {
-    /** Сырое тело запроса читается лениво: php://input можно прочитать не всегда. */
-    private ?string $rawBody = null;
-
     /**
      * @param array<string, mixed> $query
      * @param array<string, mixed> $post
      * @param array<string, mixed> $server
+     * @param ?string              $rawBody сырое тело запроса (для JSON и логов)
      */
     private function __construct(
         private readonly string $method,
@@ -28,6 +26,7 @@ final class Request
         private readonly array $query,
         private readonly array $post,
         private readonly array $server,
+        private ?string $rawBody = null,
     ) {
     }
 
@@ -41,13 +40,30 @@ final class Request
         $path = (string) parse_url((string) ($_SERVER['REQUEST_URI'] ?? '/'), PHP_URL_PATH);
         $path = '/' . trim($path, '/');
 
+        $post    = $_POST;
+        $rawBody = null;
+
+        // JSON-API: PHP сам заполняет $_POST только для form-urlencoded и
+        // multipart. Для application/json разбираем тело вручную, иначе
+        // Request::input() не увидит ни одного поля.
+        $contentType = (string) ($_SERVER['CONTENT_TYPE'] ?? '');
+        if (stripos($contentType, 'application/json') !== false) {
+            $rawBody = (string) file_get_contents('php://input');
+            $decoded = json_decode($rawBody, true);
+
+            if (is_array($decoded)) {
+                $post = $decoded;
+            }
+        }
+
         return new self(
             $method,
             $path,
             (string) ($_SERVER['REQUEST_URI'] ?? '/'),
             $_GET,
-            $_POST,
+            $post,
             $_SERVER,
+            $rawBody,
         );
     }
 

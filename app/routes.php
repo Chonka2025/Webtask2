@@ -10,6 +10,7 @@ declare(strict_types=1);
  * контроллер и передаст ему Request.
  */
 
+use App\Http\Controllers\Api\BoardApiController;
 use App\Http\Controllers\BoardController;
 use App\Http\Controllers\FrontendController;
 use App\Http\Controllers\LegacyController;
@@ -40,6 +41,22 @@ $router->post('/register', [FrontendController::class, 'register']);
 $router->get('/login', [FrontendController::class, 'showLogin']);
 $router->post('/login', [FrontendController::class, 'login']);
 $router->post('/logout', [FrontendController::class, 'logout']);
+
+// --- JSON API: доски и колонки ---
+// Все методы требуют авторизации. Ответ — конверт
+// {is_successful, time, ...}; ошибки — 401/403/404/422 в том же формате.
+// Порядок колонок меняется перемещением на соседнюю позицию (direction=left|right),
+// а не приёмом карты новых ordinal_position.
+$router->get('/api/boards', [BoardApiController::class, 'boardsAction']);
+$router->post('/api/boards', [BoardApiController::class, 'createBoardAction']);
+$router->post('/api/boards/{id}', [BoardApiController::class, 'editBoardAction']);
+$router->post('/api/boards/{id}/delete', [BoardApiController::class, 'deleteBoardAction']);
+
+$router->get('/api/boards/{board_id}/columns', [BoardApiController::class, 'boardColumnsAction']);
+$router->post('/api/boards/{board_id}/columns', [BoardApiController::class, 'createBoardColumnAction']);
+$router->post('/api/boards/{board_id}/columns/{column_id}', [BoardApiController::class, 'editBoardColumnAction']);
+$router->post('/api/boards/{board_id}/columns/{column_id}/delete', [BoardApiController::class, 'deleteBoardColumnAction']);
+$router->post('/api/boards/{board_id}/columns/{column_id}/move', [BoardApiController::class, 'moveBoardColumnAction']);
 
 // --- Всё остальное пока обслуживают старые скрипты ---
 // Так проект переводится на единую точку входа постепенно: роутер уже работает,
