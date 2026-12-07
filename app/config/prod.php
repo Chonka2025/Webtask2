@@ -16,8 +16,13 @@ return [
     ],
 
     'db' => [
-        'host' => getenv('DB_HOST') ?: 'postgres',
-        'name' => getenv('DB_NAME') ?: 'app',
+        // В production доступы приходят из окружения деплоя. Секреты можно
+        // так же записать сюда как "enc:..." и хранить конфиг в git.
+        'host'     => getenv('DB_HOST') ?: 'postgres-prod',
+        'port'     => getenv('DB_PORT') ?: '5432',
+        'name'     => getenv('DB_NAME') ?: 'app-prod',
+        'username' => getenv('DB_USER') ?: null,
+        'password' => getenv('DB_PASSWORD') ?: null,
     ],
 
     // Сессии хранятся в таблице sessions (см. src/Session). lifetime — сколько

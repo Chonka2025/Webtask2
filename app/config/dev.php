@@ -20,8 +20,13 @@ return [
     ],
 
     'db' => [
-        'host' => getenv('DB_HOST') ?: 'postgres',
-        'name' => getenv('DB_NAME') ?: 'app',
+        // Доступы к БД зашифрованы тем же ключом APP_CIPHER_KEY, что и
+        // остальные секреты. Открытых логина/пароля в конфиге нет.
+        'host'     => 'enc:obtFzIukrdEb0LVL64HMIct+IyYGLg/xQKZ+vjcRChs=',
+        'port'     => 'enc:3lDUpclZFN71wCU/Z6Cz2QpPyfCFbvR7ayQMcy3CUWE=',
+        'name'     => 'enc:bbkp80EJKKTt0qps4hTCO/j798BbZ5F5SZ+Fpx2JkJY=',
+        'username' => 'enc:G8RA2Ol75TUxpgeTXOc4FNdN0nt6v166tBJ7ULWPsrw=',
+        'password' => 'enc:hHyqCA5s/sCZgvkigO2oZsBmJsgDl7Gcyjne1KtV5hf7aGfqVjL1FyjWIxYi3Ujf',
     ],
 
     // Сессии хранятся в таблице sessions (см. src/Session). lifetime — сколько

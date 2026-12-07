@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App;
 
+use App\Config\Config;
 use Illuminate\Container\Container;
 use Illuminate\Database\Capsule\Manager as Capsule;
 use Illuminate\Events\Dispatcher;
@@ -33,13 +34,21 @@ final class Bootstrap
 
         $capsule = new Capsule();
 
+        // Параметры подключения берём из config/{env}.php. В dev они записаны
+        // как "enc:..." и расшифровываются ключом APP_CIPHER_KEY. Env остаётся
+        // запасным вариантом для production-деплоя, где секреты приходят снаружи.
+        $db = Config::get('db', []);
+        if (!is_array($db)) {
+            $db = [];
+        }
+
         $capsule->addConnection([
             'driver'   => 'pgsql',
-            'host'     => getenv('DB_HOST') ?: 'postgres',
-            'port'     => getenv('DB_PORT') ?: '5432',
-            'database' => getenv('DB_NAME') ?: 'app',
-            'username' => getenv('DB_USER') ?: 'app',
-            'password' => getenv('DB_PASSWORD') ?: '',
+            'host'     => $db['host'] ?? (getenv('DB_HOST') ?: 'postgres'),
+            'port'     => $db['port'] ?? (getenv('DB_PORT') ?: '5432'),
+            'database' => $db['name'] ?? (getenv('DB_NAME') ?: 'app'),
+            'username' => $db['username'] ?? (getenv('DB_USER') ?: 'app'),
+            'password' => $db['password'] ?? (getenv('DB_PASSWORD') ?: ''),
             'charset'  => 'utf8',
             'prefix'   => '',
             'schema'   => 'public',
