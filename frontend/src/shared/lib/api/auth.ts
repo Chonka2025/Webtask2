@@ -17,7 +17,7 @@ function pickUser(data: ApiSuccess<User>): User {
 
 /**
  * Текущий пользователь из PHP-сессии.
- * Для гостя бэкенд отвечает 400 (is_successful = false) — это нормальное состояние, а не ошибка.
+ * Для гостя бэкенд отвечает 401 (is_successful = false) — это нормальное состояние, а не ошибка.
  */
 export async function getCurrentUser(): Promise<User | null> {
   try {
